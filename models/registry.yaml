@@ -1,0 +1,77 @@
+# Model Registry Configuration
+# Defines available vision models and their configurations
+
+models:
+  # Primary: YOLO - Fast object detection
+  yolo:
+    path: "models/yolo/yolov8n.pt"
+    type: "object_detection"
+    priority: 10
+    confidence_threshold: 0.7
+    description: "YOLOv8 Nano - Fast general object detection"
+    suitable_for:
+      - general
+      - outdoor
+      - indoor
+  
+  # Fallback: ResNet - Robust classification
+  resnet:
+    huggingface_id: "microsoft/resnet-50"
+    type: "classification"
+    priority: 20
+    confidence_threshold: 0.6
+    description: "ResNet-50 - General image classification"
+    suitable_for:
+      - general
+      - fallback
+  
+  # Specialized: Medical imaging
+  specialized_medical:
+    huggingface_id: "microsoft/swin-tiny-patch4-window7-224"
+    type: "medical_classification"
+    priority: 5
+    confidence_threshold: 0.75
+    description: "Swin Transformer - Medical image analysis"
+    suitable_for:
+      - medical
+      - xray
+      - radiograph
+    triggers:
+      grayscale: true
+      keywords: ["xray", "radiograph", "chest", "ct", "mri"]
+  
+  # Specialized: Satellite imagery
+  specialized_satellite:
+    huggingface_id: "microsoft/resnet-50"  # Placeholder
+    type: "satellite_classification"
+    priority: 5
+    confidence_threshold: 0.70
+    description: "Satellite imagery classification"
+    suitable_for:
+      - satellite
+      - aerial
+      - landsat
+    triggers:
+      min_resolution: [2000, 2000]
+      keywords: ["satellite", "aerial", "landsat"]
+  
+  # Specialized: Document analysis
+  specialized_document:
+    huggingface_id: "microsoft/dit-base-finetuned-rvlcdip"
+    type: "document_classification"
+    priority: 5
+    confidence_threshold: 0.70
+    description: "Document image classification"
+    suitable_for:
+      - document
+      - receipt
+      - invoice
+    triggers:
+      keywords: ["document", "receipt", "invoice", "form"]
+
+# Global settings
+settings:
+  default_confidence_threshold: 0.7
+  enable_fallback: true
+  max_fallback_attempts: 3
+  cache_models: true

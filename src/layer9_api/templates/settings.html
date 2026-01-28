@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexus Swarm - Settings</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        .main-wrapper {
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f6f9;
+        }
+
+        .sidebar {
+            width: 200px;
+            flex-shrink: 0;
+            background: #1e1e24;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+        }
+
+        .sidebar h2 {
+            margin-top: 0;
+            font-size: 1.2rem;
+            margin-bottom: 20px;
+        }
+
+        .sidebar nav a {
+            display: block;
+            padding: 10px;
+            color: #aaa;
+            text-decoration: none;
+            margin-bottom: 5px;
+            border-radius: 4px;
+            transition: 0.2s;
+        }
+
+        .sidebar nav a:hover {
+            background: #333;
+            color: white;
+        }
+
+        .sidebar nav a.active {
+            background: #0d6efd;
+            color: white;
+        }
+
+        .content-area {
+            flex: 1;
+            padding: 30px;
+            overflow-y: auto;
+        }
+
+        .settings-card {
+            background: white;
+            border: 1px solid #dee2e6;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+        }
+
+        .settings-header {
+            border-bottom: 1px solid #eee;
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: #333;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 500;
+            color: #555;
+        }
+
+        .form-control {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ced4da;
+            border-radius: 4px;
+            font-size: 1rem;
+        }
+
+        .btn-primary {
+            background: #0d6efd;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 500;
+        }
+
+        .btn-primary:hover {
+            background: #0b5ed7;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+
+        th,
+        td {
+            text-align: left;
+            padding: 12px;
+            border-bottom: 1px solid #eee;
+        }
+
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+            color: #555;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="main-wrapper">
+        <div class="sidebar">
+            <h2 style="margin-top:0;">Nexus Swarm</h2>
+            <nav>
+                <a href="/">🤖 Agent Chat</a>
+                <a href="/observability">📊 Observability</a>
+                <a href="/labeling">🏷️ Data Labeling</a>
+                <a href="/settings" class="active">⚙️ Settings</a>
+            </nav>
+        </div>
+        <div class="content-area">
+            <h1 style="margin-top:0; margin-bottom:20px;">System Settings</h1>
+            <div class="settings-card">
+                <div class="settings-header">🔐 Environment & API Keys</div>
+                <p style="color:#666; margin-bottom:15px; font-size:0.9rem;">Updates here will overwrite values in
+                    <code>src/layer7_integration/.env</code>.
+                </p>
+                <div class="form-group">
+                    <label>External LLM API Key (OpenAI / Anthropic)</label>
+                    <div style="display:flex; gap:10px;">
+                        <input type="password" id="api-key" class="form-control" placeholder="sk-...">
+                        <button class="btn-primary" onclick="saveEnv('EXTERNAL_LLM_API_KEY')">Save</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>Default LLM Base URL (e.g. Ollama)</label>
+                    <div style="display:flex; gap:10px;">
+                        <input type="text" id="base-url" class="form-control" value="http://host.docker.internal:11434">
+                        <button class="btn-primary" onclick="saveEnv('LLM_BASE_URL')">Update</button>
+                    </div>
+                </div>
+            </div>
+            <div class="settings-card">
+                <div class="settings-header">🧠 Brain Control Center</div>
+                <p style="color:#666; margin-bottom:15px; font-size:0.9rem;">Configure which model powers each agent.
+                    Changes are saved to <code>agent_models.yaml</code>.</p>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Agent Name</th>
+                            <th>Model Name</th>
+                            <th>Provider</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="agent-table-body">
+                        <tr>
+                            <td colspan="4">Loading configuration...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <script>
+        async function loadAgents() {
+            try {
+                const res = await fetch('/api/config/agents/table');
+                const data = await res.json();
+                const tbody = document.getElementById('agent-table-body');
+                tbody.innerHTML = '';
+                data.agents.forEach(agent => {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `
+                        <td style="font-weight:500;">${agent.name.toUpperCase()}</td>
+                        <td><input type="text" value="${agent.model}" class="form-control" style="padding:5px;" onchange="updateAgent('${agent.name}', 'model', this.value)"></td>
+                        <td>
+                            <select class="form-control" style="padding:5px;" onchange="updateAgent('${agent.name}', 'provider', this.value)">
+                                <option value="ollama" ${agent.provider === 'ollama' ? 'selected' : ''}>Ollama</option>
+                                <option value="openai" ${agent.provider === 'openai' ? 'selected' : ''}>OpenAI</option>
+                                <option value="anthropic" ${agent.provider === 'anthropic' ? 'selected' : ''}>Anthropic</option>
+                            </select>
+                        </td>
+                        <td><button class="btn-primary" style="padding:5px 10px; font-size:0.8rem;" onclick="saveAgentRow(this)">Saved</button></td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            } catch (e) { console.error(e); }
+        }
+        async function updateAgent(name, field, value) {
+            await fetch('/api/config/agents/update_single', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, field, value }) });
+        }
+        async function saveEnv(key) {
+            const val = key === 'LLM_BASE_URL' ? document.getElementById('base-url').value : document.getElementById('api-key').value;
+            if (!val) { alert("Value cannot be empty"); return; }
+            const res = await fetch('/api/config/env', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, value: val }) });
+            if (res.ok) alert('Environment variable updated!');
+        }
+        function saveAgentRow(btn) {
+            const originalText = btn.textContent;
+            btn.textContent = "Saved!";
+            btn.style.backgroundColor = "#198754";
+            setTimeout(() => { btn.textContent = originalText; btn.style.backgroundColor = "#0d6efd"; }, 1500);
+        }
+        loadAgents();
+    </script>
+</body>
+
+</html>

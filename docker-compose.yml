@@ -1,0 +1,239 @@
+version: '3.8'
+
+services:
+  # --- INFRASTRUCTURE LAYER ---
+  nexus-db-aurora:
+    container_name: nexus-db-aurora
+    build:
+      context: .
+      dockerfile: src/layer1_core/docker/postgres/Dockerfile
+    environment:
+      - POSTGRES_DB=nexus_core
+      - POSTGRES_USER=admin
+      - POSTGRES_PASSWORD=password
+    command: >
+      postgres -c shared_buffers=32MB -c effective_cache_size=64MB -c maintenance_work_mem=16MB -c work_mem=4MB -c max_connections=50
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./DataBases/scripts/init_registries.sql:/docker-entrypoint-initdb.d/01_init_registries.sql
+      - ./DataBases/scripts/create_tenant.sql:/docker-entrypoint-initdb.d/02_create_tenant.sql
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - nexus-network
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U admin -d nexus_core" ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  nexus-vector-db:
+    container_name: nexus-vector-db
+    build:
+      context: .
+      dockerfile: src/layer1_core/docker/chroma/Dockerfile
+    environment:
+      - IS_PERSISTENT=TRUE
+    ports:
+      - "8004:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    networks:
+      - nexus-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8000/api/v2/heartbeat" ]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  nexus-elasticache:
+    container_name: nexus-elasticache
+    image: redis:7-alpine
+    command: redis-server --save 60 1 --loglevel warning
+    ports:
+      - "6379:6379"
+    networks:
+      - nexus-network
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  nexus-ollama:
+    container_name: nexus-ollama
+    image: ollama/ollama:latest
+    ports:
+      - "11435:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - nexus-network
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [ gpu ]
+    healthcheck:
+      test: [ "CMD", "ollama", "list" ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # --- APPLICATION LAYER ---
+  # --- CORE LAYER ---
+  nexus-base:
+    image: nexus-base:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.base
+    deploy:
+      mode: replicated
+      replicas: 0 # Don't run this container, just build it
+
+  # --- APPLICATION LAYER ---
+  nexus-mcp-gateway:
+    container_name: nexus-mcp-gateway
+    build:
+      context: .
+      dockerfile: src/layer2_mcp/Dockerfile
+    environment:
+      - POSTGRES_URL=postgresql://admin:password@nexus-db-aurora:5432/nexus_core
+      - CHROMA_SERVER_HOST=nexus-vector-db
+      - CHROMA_SERVER_PORT=8000
+      - REDIS_URL=redis://nexus-elasticache:6379/0
+    depends_on:
+      nexus-db-aurora:
+        condition: service_healthy
+      nexus-vector-db:
+        condition: service_healthy
+      nexus-elasticache:
+        condition: service_healthy
+      nexus-base:
+        condition: service_started # Ensure base is built/available
+    volumes:
+      - ./data:/app/data
+      - ./src:/app/src
+    command: watchmedo auto-restart --directory=./src --pattern=*.py --recursive -- python src/layer2_mcp/server.py
+    ports:
+      - "8002:8002"
+    networks:
+      - nexus-network
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  nexus-swarm:
+    container_name: nexus-swarm
+    build:
+      context: .
+      dockerfile: src/layer3_swarm/Dockerfile
+    environment:
+      - POSTGRES_URL=postgresql://admin:password@nexus-db-aurora:5432/nexus_core
+      - CHROMA_SERVER_HOST=nexus-vector-db
+      - CHROMA_SERVER_PORT=8000
+      - MCP_SERVER_URL=http://nexus-mcp-gateway:8002
+      - REDIS_URL=redis://nexus-elasticache:6379/1
+    env_file:
+      - .env
+    depends_on:
+      - nexus-mcp-gateway
+      - nexus-base
+    volumes:
+      - ./data:/app/data
+      - ./src:/app/src
+      - ./models:/app/models
+    command: uvicorn src.layer3_swarm.server:app --host 0.0.0.0 --port 8000 --reload
+    networks:
+      - nexus-network
+    deploy:
+      resources:
+        limits:
+          memory: 4096M # Increased to prevent OOM during model loading
+    ports:
+      - "8000:8000"
+
+  nexus-dvc:
+    container_name: nexus-dvc
+    build:
+      context: .
+      dockerfile: src/layer3_swarm/Dockerfile # Reuse same Python environment
+    environment:
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+    volumes:
+      - ./data:/app/data
+      - ./src:/app/src
+      - ./.dvc:/app/.dvc # Mount DVC config
+    command: uvicorn src.layer1_core.engines.dvc_service:app --host 0.0.0.0 --port 8005 --reload
+    networks:
+      - nexus-network
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    ports:
+      - "8005:8005"
+
+  nexus-api-bridge:
+    container_name: nexus-api-bridge
+    build:
+      context: .
+      dockerfile: src/layer9_api/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - SWARM_URL=http://nexus-swarm:8000
+    depends_on:
+      - nexus-swarm
+    volumes:
+      - ./src:/app/src
+      - ./data:/app/data # Shared data volume
+    command: uvicorn src.layer9_api.main:app --host 0.0.0.0 --port 8080 --reload
+    networks:
+      - nexus-network
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  nexus-data-server:
+    container_name: nexus-data-server
+    image: python:3.11-slim
+    command: python -m http.server 8090 --directory /data
+    volumes:
+      - ./data:/data
+    ports:
+      - "8090:8090"
+    networks:
+      - nexus-network
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+
+networks:
+  nexus-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  chroma_data:
+  ollama_data:
+
+

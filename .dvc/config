@@ -1,0 +1,7 @@
+[core]
+    no_scm = true
+    remote = local_storage
+[cache]
+    type = copy
+['remote "local_storage"']
+    url = ../data/dvc_remote

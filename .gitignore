@@ -1,0 +1,70 @@
+# System & IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Testing & Coverage
+.coverage
+.tox/
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+.pytest_cache/
+
+# Databases & Local Storage
+*.db
+*.sqlite3
+nexus_memory_db/
+nexus_vector_db/
+DataBases/
+
+# Project Specific - Data & Logging
+data/
+!data/.gitkeep
+*.log
+*.jsonl
+.nexus_cache/
+uploaded_media_*.png
+
+# DVC (Keep .dvc files, ignore actual data usually handled by it, but explicit ignores here just in case)
+# /data is already ignored above.
+
+# Misc
+tmp/
+temp/

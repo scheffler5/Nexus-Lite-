@@ -1,0 +1,10 @@
+[tool.pyrefly]
+# Onde estão seus códigos
+include = ["src"]
+# O que ignorar (pastas pesadas ou libs externas)
+exclude = ["data", "**/__pycache__", ".venv"]
+
+[tool.pyrefly.rules]
+# Exige que todas as funções em 'layer1_core' tenham tipos definidos
+strict_inference = ["src/layer1_core"]
+report_missing_type_hints = "error"

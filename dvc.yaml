@@ -1,0 +1,24 @@
+stages:
+  ingest:
+    cmd: python src/layer1_core/pipelines/log_miner.py --stage bronze_to_silver
+    deps:
+      - data/bronze
+      - src/layer1_core/pipelines/log_miner.py
+    outs:
+      - data/silver
+  
+  process:
+    cmd: python src/layer1_core/pipelines/log_miner.py --stage silver_to_gold
+    deps:
+      - data/silver
+      - src/layer1_core/pipelines/log_miner.py
+    outs:
+      - data/gold
+
+  train:
+    cmd: python src/layer3_swarm/tasks.py --stage train --batch latest
+    deps:
+      - data/gold
+      - src/layer3_swarm/tasks.py
+    outs:
+      - models/latest_model.pt

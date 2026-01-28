@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexus Swarm - Labeling</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        .pipeline-container {
+            display: flex;
+            gap: 20px;
+            height: calc(100vh - 120px);
+        }
+
+        .col {
+            background: #fff;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .col-list {
+            flex: 0 0 250px;
+            overflow-y: auto;
+        }
+
+        .col-view {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #f0f0f0;
+        }
+
+        .col-audit {
+            flex: 0 0 350px;
+            overflow-y: auto;
+        }
+
+        .file-item {
+            padding: 10px;
+            border-bottom: 1px solid #eee;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .file-item:hover,
+        .file-item.active {
+            background-color: var(--primary);
+            color: #fff;
+        }
+
+        img.preview {
+            max-width: 100%;
+            max-height: 100%;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        }
+
+        .meta-box {
+            background: #f8f8f8;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 0.9em;
+            white-space: pre-wrap;
+            max-height: 200px;
+            overflow-y: auto;
+            margin-bottom: 20px;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+
+        textarea,
+        input[type="text"] {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="sidebar">
+        <h2>Nexus Swarm</h2>
+        <nav>
+            <a href="/">🤖 Agent Chat</a>
+            <a href="/observability">📊 Observability</a>
+            <a href="/labeling" class="active">🏷️ Data Labeling</a>
+            <a href="/settings">⚙️ Settings</a>
+        </nav>
+    </div>
+
+    <div class="main-content">
+        <header>
+            <h1>Data Pipeline (Silver ➔ Gold)</h1>
+        </header>
+
+        <div class="pipeline-container">
+            <!-- Col 1: List -->
+            <div class="col col-list">
+                <h3>Silver Queue</h3>
+                <div id="file-list">Loading...</div>
+            </div>
+
+            <!-- Col 2: View -->
+            <div class="col col-view">
+                <div id="image-viewer" style="color: #666;">Select an image</div>
+            </div>
+
+            <!-- Col 3: Audit -->
+            <div class="col col-audit">
+                <h3>Audit & Feedback</h3>
+                <div id="audit-panel" style="display:none;">
+                    <label>AI Output (Metadata)</label>
+                    <div id="meta-content" class="meta-box"></div>
+
+                    <div class="form-group">
+                        <label>Human Correction / Description</label>
+                        <textarea id="feedback-text" rows="4" placeholder="Describe the image correctly..."></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Tags (comma separated)</label>
+                        <input type="text" id="feedback-tags" placeholder="defect, metal, rust">
+                    </div>
+
+                    <div style="display: flex; gap: 10px; margin-top: 20px;">
+                        <button class="btn" style="background:#28a745; flex:1;" onclick="deploy(true)">Approved
+                            ✅</button>
+                        <button class="btn" style="background:#dc3545; flex:1;" onclick="deploy(false)">Rejected
+                            ❌</button>
+                    </div>
+                </div>
+                <div id="audit-placeholder" style="color: #999; text-align: center; margin-top: 50px;">
+                    Select a file to review
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentFile = null;
+
+        async function loadList() {
+            const listContainer = document.getElementById('file-list');
+            listContainer.innerHTML = 'Loading...';
+
+            try {
+                const res = await fetch('/api/data/silver');
+                const data = await res.json();
+
+                if (data.files.length === 0) {
+                    listContainer.innerHTML = '<p style="padding:10px; color:#666;">No items pending.</p>';
+                    return;
+                }
+
+                listContainer.innerHTML = '';
+                data.files.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = 'file-item';
+                    div.textContent = item.filename;
+                    div.onclick = () => selectFile(item, div);
+                    listContainer.appendChild(div);
+                });
+            } catch (e) { listContainer.innerHTML = 'Error loading list.'; }
+        }
+
+        function selectFile(item, element) {
+            currentFile = item;
+
+            // UI Active State
+            document.querySelectorAll('.file-item').forEach(el => el.classList.remove('active'));
+            element.classList.add('active');
+
+            // Show Image (load from bronze, not silver)
+            const imgContainer = document.getElementById('image-viewer');
+            imgContainer.innerHTML = `<img src="/api/data/image/bronze/${item.filename}" class="preview" alt="${item.filename}">`;
+
+            // Show Audit
+            document.getElementById('audit-placeholder').style.display = 'none';
+            document.getElementById('audit-panel').style.display = 'block';
+
+            // Fill Metadata
+            const metaBox = document.getElementById('meta-content');
+            metaBox.textContent = JSON.stringify(item.metadata, null, 2);
+
+            // Clear Form
+            document.getElementById('feedback-text').value = '';
+            document.getElementById('feedback-tags').value = '';
+        }
+
+        async function deploy(isApproved) {
+            if (!currentFile) return;
+
+            const feedback = document.getElementById('feedback-text').value;
+            const tags = document.getElementById('feedback-tags').value.split(',').map(t => t.trim()).filter(t => t);
+
+            if (confirm(`Confirm deployment to Gold? (${isApproved ? 'Approved' : 'Rejected'})`)) {
+                try {
+                    await fetch('/api/data/gold/deploy', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            filename: currentFile.filename,
+                            approved: isApproved,
+                            correction: feedback,
+                            tags: tags
+                        })
+                    });
+
+                    // Reset UI
+                    document.getElementById('image-viewer').innerHTML = 'Select an image';
+                    document.getElementById('audit-panel').style.display = 'none';
+                    document.getElementById('audit-placeholder').style.display = 'block';
+                    loadList(); // Refresh list
+
+                } catch (e) { alert('Deploy failed: ' + e); }
+            }
+        }
+
+        loadList();
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,31 @@
+# nexus-base:latest
+# Core Image containing heavy dependencies (PyTorch, Transformers, Drivers)
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# System Dependencies
+RUN apt-get update && apt-get install -y \
+    gcc \
+    libpq-dev \
+    git \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Heavy AI Dependencies (CPU Optimized)
+# This layer is ~1.7GB but shared across all services
+RUN pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu && \
+    pip install --no-cache-dir \
+    sentence-transformers \
+    chromadb \
+    psycopg2-binary \
+    sqlalchemy \
+    pyyaml \
+    requests \
+    aiofiles \
+    fastapi \
+    uvicorn \
+    watchdog
+
+# Default Python Path
+ENV PYTHONPATH=/app

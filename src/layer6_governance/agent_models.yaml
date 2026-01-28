@@ -1,0 +1,21 @@
+agents:
+  supervisor:
+    provider: "ollama"
+    model: "llama3.2:latest"
+  vision:
+    provider: "ollama"
+    model: "llama3.2:latest"
+  ops:
+    provider: "ollama"
+    model: "llama3.2:latest"
+  etl:
+    provider: "ollama"
+    model: "llama3.2:latest"
+  conversation:
+    provider: "ollama"
+    model: "llama3.2:latest"
+
+default:
+  provider: "ollama"
+  model: "llama3.2"
+
